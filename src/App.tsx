@@ -52,6 +52,10 @@ function GameApp() {
     void navigate(-1);
   };
 
+  useEffect(() => () => {
+    if (controller.getSnapshot().phase === "playing") controller.resetToSetup();
+  }, [controller]);
+
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "auto" });
   }, [snapshot.phase]);

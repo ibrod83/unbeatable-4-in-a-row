@@ -1,10 +1,13 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { GameScreen } from "./GameScreen";
 import type { GameController, GameSnapshot } from "../controller/GameController";
-import { applyMove, createInitialGame } from "../game-core";
+import { applyMove, createInitialGame, type GameSetup } from "../game-core";
 import i18n from "../i18n/i18n";
 
 const controller = {
+  beginPlayerEdit: vi.fn(),
+  applyPlayerEdit: vi.fn(),
+  cancelPlayerEdit: vi.fn(),
   dropPiece: vi.fn(),
   getSnapshot: vi.fn(),
   resetToSetup: vi.fn(),
@@ -29,16 +32,17 @@ function renderGameScreen(snapshot: Extract<GameSnapshot, { phase: "playing" }>)
 
 function playingSnapshot(aiThinking: boolean): Extract<GameSnapshot, { phase: "playing" }> {
   const game = createInitialGame(aiThinking ? "yellow" : "red");
+  const players: GameSetup["players"] = {
+    red: { id: "red", kind: "human" },
+    yellow: { id: "yellow", kind: "ai", aiLevel: "medium" }
+  };
 
   return {
     phase: "playing",
-    setup: {
-      startMode: "red",
-      players: {
-        red: { id: "red", kind: "human" },
-        yellow: { id: "yellow", kind: "ai", aiLevel: "medium" }
-      }
-    },
+    setup: { startMode: "red", players },
+    openingPlayers: players,
+    editingPlayers: false,
+    playersChangedAfterOpening: false,
     game,
     resolvedStarter: "red",
     legalMoves: [0, 1, 2, 3, 4, 5, 6],
@@ -63,22 +67,13 @@ function playingSnapshotWithoutExplicitAiLevel(): Extract<GameSnapshot, { phase:
 }
 
 function localPlayingSnapshot(): Extract<GameSnapshot, { phase: "playing" }> {
-  const game = createInitialGame("red");
-
+  const players: GameSetup["players"] = {
+    red: { id: "red", kind: "human" }, yellow: { id: "yellow", kind: "human" }
+  };
   return {
-    phase: "playing",
-    setup: {
-      startMode: "red",
-      players: {
-        red: { id: "red", kind: "human" },
-        yellow: { id: "yellow", kind: "human" }
-      }
-    },
-    game,
-    resolvedStarter: "red",
-    legalMoves: [0, 1, 2, 3, 4, 5, 6],
-    aiThinking: false,
-    lastError: null
+    ...playingSnapshot(false),
+    setup: { startMode: "red", players },
+    openingPlayers: players
   };
 }
 
@@ -130,7 +125,7 @@ describe("GameScreen", () => {
     renderGameScreen(localPlayingSnapshot());
 
     expect(screen.getByText("Started: Player 1")).toBeInTheDocument();
-    expect(screen.getByText("Player 1's turn")).toHaveClass("sr-only");
+    expect(screen.getByText("Player 1's turn")).not.toHaveClass("sr-only");
     expect(screen.getByText("Player 1")).toBeInTheDocument();
     expect(screen.getByText("Player 2")).toBeInTheDocument();
     expect(screen.queryByText("Difficulty")).not.toBeInTheDocument();
@@ -185,5 +180,26 @@ describe("GameScreen", () => {
     renderGameScreen(wonSnapshot());
 
     expect(screen.getByRole("heading", { name: "You win" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Change players" })).not.toBeInTheDocument();
+    const share = new URL(screen.getByRole("link", { name: "Share on X" }).getAttribute("href")!);
+    expect(share.searchParams.get("text")).toContain("I beat the Medium AI");
+  });
+
+  it("keeps the opening identity and uses the ordinary invite after a handoff", () => {
+    renderGameScreen({ ...wonSnapshot(), openingPlayers: localPlayingSnapshot().setup.players, playersChangedAfterOpening: true });
+    expect(screen.getByText("Started: Player 1")).toBeInTheDocument();
+    const share = new URL(screen.getByRole("link", { name: "Share on X" }).getAttribute("href")!);
+    expect(share.searchParams.get("text")).toBe("Come play 4 in a Row");
+  });
+
+  it("identifies each AI, its difficulty and the active turn", () => {
+    const snapshot = playingSnapshot(true);
+    const players: GameSetup["players"] = { ...snapshot.setup.players, red: { id: "red", kind: "ai", aiLevel: "easy" } };
+    renderGameScreen({ ...snapshot, setup: { ...snapshot.setup, players }, openingPlayers: players });
+    expect(screen.getByText("Yellow AI is thinking")).not.toHaveClass("sr-only");
+    for (const [name, difficulty] of [["Red AI", "Easy"], ["Yellow AI", "Medium"]]) {
+      expect(within(screen.getByText(name).parentElement!).getByText(difficulty)).toBeInTheDocument();
+    }
+    expect(screen.getByTestId("column-button-0")).toBeDisabled();
   });
 });

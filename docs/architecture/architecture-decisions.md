@@ -27,17 +27,16 @@ This document is the short future-session reference for the main architectural d
 
 ## Player Model
 
-- The app is human-vs-AI only. The setup screen does not expose a local pass-and-play option.
-- Human and AI players use the same turn flow through `PlayerConfig`.
-- A human-vs-AI game is just a setup where one player has `kind: "ai"`.
+- Red and Yellow independently have a `PlayerConfig` selecting a human or AI. Two humans share one board. Two AIs alternate automatically using their respective difficulty levels.
 - If the resolved starter is AI, the controller schedules the opening AI move automatically.
-- User-facing player identity is role-based, not color-based: the human player displays `You` and the opponent displays `AI`.
-- Red and yellow remain piece colors and are shown as color markers beside the player identity.
+- Mixed games use You and AI. Two humans appear as Player 1 (red) and Player 2 (yellow). Two AIs appear as Red AI and Yellow AI. Matching roles have a visible turn announcement.
+- Changing players pauses the controller, blocks board input and invalidates pending AI work. Applying or canceling resumes the same position. Restart uses the applied settings and resolves the starter again.
+- The opening label uses the player assignments at the first move. A role or effective difficulty change after that move makes the match ineligible for the personalized AI victory share.
 
 ## Starter Selection
 
 - Supported start modes are `red`, `yellow`, and `random`.
-- The default setup starts the AI first on `very_hard`.
+- The default setup starts Yellow on `very_hard` against a red human. Choosing different controllers preserves the selected starting color.
 - Random starter resolution happens once in the logic/controller layer.
 - The UI displays the resolved starter but does not calculate it.
 - Dice behavior is intentionally out of scope.
@@ -48,7 +47,7 @@ This document is the short future-session reference for the main architectural d
 - `very_hard` uses a worker-backed WASM solver with bitboards, negamax, alpha-beta pruning, a transposition table, and an embedded opening book.
 - If the worker-backed solver cannot run, `very_hard` falls back to minimax depth 7.
 - The controller accepts AI move choosers that return either a column number or a promise-like column result.
-- Async AI results are ignored if they belong to an older game after restart or reset.
+- Each AI turn has a unique token. Pausing, restarting and leaving invalidate pending timers and abort solver requests, so late callbacks cannot move or publish errors in a resumed match.
 - Difficulty mapping:
   - `easy`: minimax depth 2 with center-column move ordering.
   - `medium`: minimax depth 3 with center-column move ordering.

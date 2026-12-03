@@ -1,17 +1,13 @@
 import type { MouseEvent } from "react";
-import { RotateCcw, Settings } from "lucide-react";
+import { RotateCcw, Settings, Users } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { GameController, GameSnapshot } from "../controller/GameController";
-import type { AiLevel, PlayerId } from "../game-core";
+import { getAiLevel, getOpponent, type GameSetup, type PlayerId } from "../game-core";
 import { GameBoard } from "./GameBoard";
 import { ShareButtons } from "./ShareButtons";
+import { PlayerEditDialog } from "./PlayerEditDialog";
 
 type Translator = (key: string, options?: Record<string, string>) => string;
-type PlayerIdentityKind = "you" | "ai" | "player1" | "player2";
-type PlayerIdentity = {
-  kind: PlayerIdentityKind;
-  label: string;
-};
 
 type GameScreenProps = {
   snapshot: Extract<GameSnapshot, { phase: "playing" }>;
@@ -23,9 +19,12 @@ export function GameScreen({ snapshot, controller, onBackToSetup }: GameScreenPr
   const { t } = useTranslation();
   const { game } = snapshot;
   const statusText = getStatusText(snapshot, t);
-  const aiDifficulty = getAiDifficulty(snapshot);
+  const { players } = snapshot.setup;
+  const sameKind = players.red.kind === players.yellow.kind;
+  const humanTurn = game.status.type === "in_progress" &&
+    players[game.status.currentPlayer].kind === "human";
   const isGameOver = game.status.type === "won" || game.status.type === "draw";
-  const shareMessage = getShareMessage(snapshot, aiDifficulty, t);
+  const shareMessage = getShareMessage(snapshot, t);
   const shareUrl =
     typeof window !== "undefined"
       ? `${window.location.origin}${window.location.pathname}`
@@ -41,7 +40,7 @@ export function GameScreen({ snapshot, controller, onBackToSetup }: GameScreenPr
     <div className="mx-auto grid w-full max-w-6xl grid-cols-1 gap-3 sm:gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
       <section className="rounded-lg sm:border sm:border-zinc-200 sm:bg-white sm:p-4 sm:shadow-sm">
         <GameBoard
-          disabled={snapshot.aiThinking || game.status.type !== "in_progress"}
+          disabled={snapshot.editingPlayers || !humanTurn}
           game={game}
           legalMoves={snapshot.legalMoves}
           showThinkingIndicator={snapshot.aiThinking}
@@ -54,7 +53,7 @@ export function GameScreen({ snapshot, controller, onBackToSetup }: GameScreenPr
         <div className="mb-4">
           <p className="text-sm font-semibold text-zinc-500">
             {t("game.starter", {
-              player: getPlayerIdentity(snapshot, snapshot.resolvedStarter, t).label
+              player: t(playerLabelKey(snapshot.openingPlayers, snapshot.resolvedStarter))
             })}
           </p>
           {isGameOver ? (
@@ -68,19 +67,15 @@ export function GameScreen({ snapshot, controller, onBackToSetup }: GameScreenPr
           ) : (
             <>
               <h1 className="sr-only">{t("app.title")}</h1>
-              <p aria-atomic="true" aria-live="polite" className="sr-only">
+              <p
+                aria-atomic="true"
+                aria-live="polite"
+                className={sameKind || (!humanTurn && snapshot.lastError) ? "mt-1 font-semibold text-zinc-950" : "sr-only"}
+              >
                 {statusText}
               </p>
             </>
           )}
-          {aiDifficulty ? (
-            <p className="mt-3 flex items-center gap-2 text-sm">
-              <span className="font-semibold text-zinc-500">{t("setup.difficulty")}</span>
-              <span className="font-semibold text-zinc-950">
-                {t(`difficulty.${aiDifficulty}`)}
-              </span>
-            </p>
-          ) : null}
         </div>
 
         <div className="mb-5 grid grid-cols-2 gap-2">
@@ -89,6 +84,16 @@ export function GameScreen({ snapshot, controller, onBackToSetup }: GameScreenPr
         </div>
 
         <div className="flex flex-col gap-2">
+          {!isGameOver && (
+            <button
+              type="button"
+              onClick={() => controller.beginPlayerEdit()}
+              className="inline-flex items-center justify-center gap-2 rounded-md border border-zinc-300 bg-white px-4 py-2 text-sm font-semibold text-zinc-800 hover:bg-zinc-50 focus-visible:outline-blue-600"
+            >
+              <Users aria-hidden="true" className="size-4" />
+              {t("game.changePlayers")}
+            </button>
+          )}
           <button
             className="inline-flex items-center justify-center gap-2 rounded-md border border-zinc-300 bg-white px-4 py-2 text-sm font-semibold text-zinc-800 outline-none hover:bg-zinc-50 focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
             type="button"
@@ -109,34 +114,33 @@ export function GameScreen({ snapshot, controller, onBackToSetup }: GameScreenPr
 
         {isGameOver ? <ShareButtons message={shareMessage} url={shareUrl} /> : null}
       </aside>
+      {snapshot.editingPlayers && (
+        <PlayerEditDialog
+          players={players}
+          onApply={(next) => controller.applyPlayerEdit(next)}
+          onCancel={() => controller.cancelPlayerEdit()}
+        />
+      )}
     </div>
   );
 }
 
 function getShareMessage(
   snapshot: Extract<GameSnapshot, { phase: "playing" }>,
-  aiDifficulty: AiLevel | null,
   t: Translator
 ): string {
   const { game } = snapshot;
 
-  if (game.status.type === "won") {
-    const winner = getPlayerIdentity(snapshot, game.status.winner, t);
-
-    if (winner.kind === "you" && aiDifficulty) {
+  if (game.status.type === "won" && !snapshot.playersChangedAfterOpening) {
+    const { players } = snapshot.setup;
+    const winner = game.status.winner;
+    const aiDifficulty = getAiLevel(players[getOpponent(winner)]);
+    if (players[winner].kind === "human" && aiDifficulty) {
       return t("share.beatAi", { difficulty: t(`difficulty.${aiDifficulty}`) });
     }
   }
 
   return t("share.invite");
-}
-
-function getAiDifficulty(snapshot: Extract<GameSnapshot, { phase: "playing" }>): AiLevel | null {
-  const aiPlayer = Object.values(snapshot.setup.players).find(
-    (playerConfig) => playerConfig.kind === "ai"
-  );
-
-  return aiPlayer?.aiLevel ?? (aiPlayer ? "very_hard" : null);
 }
 
 function PlayerBadge({
@@ -147,6 +151,7 @@ function PlayerBadge({
   snapshot: Extract<GameSnapshot, { phase: "playing" }>;
 }) {
   const { t } = useTranslation();
+  const aiLevel = getAiLevel(snapshot.setup.players[player]);
 
   return (
     <div className="rounded-md border border-zinc-200 bg-zinc-50 p-3">
@@ -156,8 +161,14 @@ function PlayerBadge({
         }`}
       />
       <p className="truncate text-sm font-semibold text-zinc-950">
-        {getPlayerIdentity(snapshot, player, t).label}
+        {t(playerLabelKey(snapshot.setup.players, player))}
       </p>
+      {aiLevel && (
+        <p className="mt-1 text-sm text-zinc-600">
+          <span className="sr-only">{t("setup.difficulty")} </span>
+          <span>{t(`difficulty.${aiLevel}`)}</span>
+        </p>
+      )}
     </div>
   );
 }
@@ -169,14 +180,14 @@ function getStatusText(
   const { game } = snapshot;
 
   if (game.status.type === "won") {
-    const winner = getPlayerIdentity(snapshot, game.status.winner, t);
+    const winner = playerLabelKey(snapshot.setup.players, game.status.winner);
 
-    if (winner.kind === "you") {
+    if (winner === "players.you") {
       return t("game.youWin");
     }
 
     return t("game.winner", {
-      player: winner.label
+      player: t(winner)
     });
   }
 
@@ -184,38 +195,29 @@ function getStatusText(
     return t("game.draw");
   }
 
-  const player = getPlayerIdentity(snapshot, game.status.currentPlayer, t);
-
-  if (snapshot.aiThinking) {
-    return t("game.aiThinking", { player: player.label });
+  if (snapshot.editingPlayers) return t("game.paused");
+  const player = playerLabelKey(snapshot.setup.players, game.status.currentPlayer);
+  if (snapshot.lastError && snapshot.setup.players[game.status.currentPlayer].kind === "ai") {
+    return t("game.aiFailed");
   }
 
-  if (player.kind === "you") {
+  if (snapshot.aiThinking) {
+    return t("game.aiThinking", { player: t(player) });
+  }
+
+  if (player === "players.you") {
     return t("game.yourTurn");
   }
 
-  return t("game.turn", { player: player.label });
+  return t("game.turn", { player: t(player) });
 }
 
-function getPlayerIdentity(
-  snapshot: Extract<GameSnapshot, { phase: "playing" }>,
-  player: PlayerId,
-  t: Translator
-): PlayerIdentity {
-  const config = snapshot.setup.players[player];
-  const hasAiPlayer = Object.values(snapshot.setup.players).some(
-    (playerConfig) => playerConfig.kind === "ai"
-  );
-
-  if (config.kind === "ai") {
-    return { kind: "ai", label: t("players.ai") };
+function playerLabelKey(players: GameSetup["players"], player: PlayerId) {
+  if (players.red.kind !== players.yellow.kind) {
+    return players[player].kind === "ai" ? "players.ai" : "players.you";
   }
-
-  if (hasAiPlayer) {
-    return { kind: "you", label: t("players.you") };
+  if (players[player].kind === "ai") {
+    return player === "red" ? "players.redAi" : "players.yellowAi";
   }
-
-  return player === "red"
-    ? { kind: "player1", label: t("players.player1") }
-    : { kind: "player2", label: t("players.player2") };
+  return player === "red" ? "players.player1" : "players.player2";
 }

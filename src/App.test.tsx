@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useEffect } from "react";
 import {
   MemoryRouter,
@@ -149,5 +149,78 @@ describe("App routing", () => {
       expect(router.getPath()).toBe("/");
       expect(screen.getByRole("heading", { name: "New game" })).toBeInTheDocument();
     });
+  });
+});
+
+describe("changing players during a match", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("stops a live AI-vs-AI worker when navigation unmounts the game", async () => {
+    const postMessage = vi.fn();
+    const terminate = vi.fn();
+    class PendingWorker extends EventTarget {
+      postMessage = postMessage;
+      terminate = terminate;
+    }
+    vi.stubGlobal("Worker", PendingWorker);
+    await i18n.changeLanguage("he");
+    vi.useFakeTimers();
+    renderApp();
+    const red = within(screen.getByRole("group", { name: i18n.t("players.red") }));
+    fireEvent.click(red.getByRole("radio", { name: i18n.t("players.ai") }));
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("setup.start") }));
+    act(() => vi.advanceTimersByTime(1000));
+    expect(postMessage).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("link", { name: i18n.t("accessibility.statement") }));
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(terminate).toHaveBeenCalledTimes(1);
+    expect(postMessage).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("game-board")).not.toBeInTheDocument();
+  });
+
+  it.each(["en", "he", "th"])("plays both colors, cancels and applies an AI takeover in %s", async (language) => {
+    await i18n.changeLanguage(language);
+    vi.useFakeTimers();
+    renderApp();
+    const t = i18n.t.bind(i18n);
+    const yellow = () => within(screen.getByRole("group", { name: t("players.yellow") }));
+    const red = () => within(screen.getByRole("group", { name: t("players.red") }));
+    const edit = () => fireEvent.click(screen.getByRole("button", { name: t("game.changePlayers") }));
+    const apply = () => fireEvent.click(screen.getByRole("button", { name: t("game.applyResume") }));
+    fireEvent.click(yellow().getByRole("radio", { name: t("players.human") }));
+    fireEvent.change(screen.getByLabelText(t("setup.starter")), { target: { value: "red" } });
+    fireEvent.click(screen.getByRole("button", { name: t("setup.start") }));
+    expect(screen.getByTestId("game-board")).toHaveAttribute("dir", "ltr");
+    const board = screen.getByRole("group", { name: t("game.board") });
+    fireEvent.keyDown(board, { key: "1" });
+    act(() => vi.advanceTimersByTime(600));
+    fireEvent.click(screen.getByTestId("column-button-1"));
+    act(() => vi.advanceTimersByTime(600));
+    const checkerCount = () => board.parentElement!.querySelectorAll("[data-column] > span:nth-child(2)").length;
+    expect(checkerCount()).toBe(2);
+    edit();
+    expect(screen.getByTestId("column-button-0")).toBeDisabled();
+    fireEvent.click(red().getByRole("radio", { name: t("players.ai") }));
+    fireEvent.click(screen.getByRole("button", { name: t("game.cancel") }));
+    expect(screen.getByText(t("game.turn", { player: t("players.player1") }))).toBeVisible();
+    edit();
+    expect(red().getByRole("radio", { name: t("players.human") })).toBeChecked();
+    fireEvent.click(red().getByRole("radio", { name: t("players.ai") }));
+    fireEvent.change(red().getByLabelText(t("setup.difficulty")), { target: { value: "easy" } });
+    apply();
+    expect(checkerCount()).toBe(2);
+    expect(screen.getByTestId("ai-thinking-spinner")).toBeVisible();
+    act(() => vi.advanceTimersByTime(1000));
+    expect(checkerCount()).toBe(3);
+    expect(screen.getByTestId("column-button-0")).toBeEnabled();
+    expect(screen.getByText(t("game.starter", { player: t("players.player1") }))).toBeVisible();
+    edit();
+    fireEvent.click(red().getByRole("radio", { name: t("players.human") }));
+    apply();
+    expect(screen.getByText(t("game.turn", { player: t("players.player2") }))).toBeVisible();
+    expect(checkerCount()).toBe(3);
   });
 });

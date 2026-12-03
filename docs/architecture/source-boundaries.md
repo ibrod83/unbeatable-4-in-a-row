@@ -74,7 +74,8 @@ The controller is responsible for:
 - Resolving random starters.
 - Scheduling AI turns.
 - Publishing `legalMoves` for UI rendering.
-- Ignoring stale async AI results after a restart or reset.
+- Pausing for player edits, resuming with the applied assignments, and invalidating stale AI results after a pause, restart or reset.
+- Keeping the opening player assignments and tracking changes that affect victory sharing.
 
 The controller may use `game-core` and `ai`, but it must not import React components.
 
@@ -122,7 +123,7 @@ Rules for future edits:
 Components may:
 
 - Render controller snapshots.
-- Hold local form state for setup inputs.
+- Hold local form state for setup inputs and unsaved player changes in the game dialog.
 - Dispatch controller commands such as `startGame`, `dropPiece`, `restart`, and `resetToSetup`.
 - Use translation keys and Tailwind classes.
 - Derive display labels from setup data, such as `You`/`AI` or `Player 1`/`Player 2`.

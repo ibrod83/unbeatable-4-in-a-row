@@ -6,6 +6,7 @@ import {
   getLegalMoves
 } from "../game-core/game";
 import { resolveStarter, type RandomSource } from "../game-core/starter";
+import { getAiLevel, PLAYER_IDS } from "../game-core/types";
 import type {
   AiLevel,
   GameSetup,
@@ -29,24 +30,24 @@ export type GameSnapshot =
       setup: GameSetup;
       game: GameState;
       resolvedStarter: PlayerId;
+      openingPlayers: GameSetup["players"];
+      playersChangedAfterOpening: boolean;
+      editingPlayers: boolean;
       legalMoves: number[];
       aiThinking: boolean;
       lastError: string | null;
     };
 
 type PlayingSnapshot = Extract<GameSnapshot, { phase: "playing" }>;
-type InProgressGameState = GameState & {
-  status: Extract<GameState["status"], { type: "in_progress" }>;
-};
-type CurrentAiSnapshot = PlayingSnapshot & {
-  game: InProgressGameState;
-};
 
 export type GameController = {
   getSnapshot(): GameSnapshot;
   subscribe(listener: () => void): () => void;
   startGame(setup: GameSetup): void;
   dropPiece(column: number): void;
+  beginPlayerEdit(): void;
+  applyPlayerEdit(players: GameSetup["players"]): void;
+  cancelPlayerEdit(): void;
   restart(): void;
   resetToSetup(): void;
 };
@@ -121,17 +122,19 @@ class ConnectFourController implements GameController {
   }
 
   startGame(setup: GameSetup): void {
-    const nextSetup = cloneSetup(setup);
+    const nextSetup = { ...setup, players: clonePlayers(setup.players) };
     const resolvedStarter = resolveStarter(nextSetup.startMode, this.random);
     const game = createInitialGame(resolvedStarter);
 
     this.cancelAiTurn();
-    this.turnToken += 1;
     this.snapshot = {
       phase: "playing",
       setup: nextSetup,
       game,
       resolvedStarter,
+      openingPlayers: nextSetup.players,
+      playersChangedAfterOpening: false,
+      editingPlayers: false,
       legalMoves: getLegalMoves(game),
       aiThinking: false,
       lastError: null
@@ -145,7 +148,7 @@ class ConnectFourController implements GameController {
       return;
     }
 
-    if (this.snapshot.aiThinking || this.snapshot.game.status.type !== "in_progress") {
+    if (this.snapshot.editingPlayers || this.snapshot.game.status.type !== "in_progress") {
       return;
     }
 
@@ -156,7 +159,46 @@ class ConnectFourController implements GameController {
     }
 
     this.applyColumn(column);
+  }
+
+  beginPlayerEdit(): void {
+    const snapshot = this.snapshot;
+    if (snapshot.phase !== "playing" || snapshot.editingPlayers || snapshot.game.status.type !== "in_progress") {
+      return;
+    }
+
+    this.cancelAiTurn();
+    this.snapshot = { ...snapshot, editingPlayers: true, aiThinking: false };
+    this.emit();
+  }
+
+  applyPlayerEdit(players: GameSetup["players"]): void {
+    const snapshot = this.snapshot;
+    if (snapshot.phase !== "playing" || !snapshot.editingPlayers) {
+      return;
+    }
+
+    const changed = PLAYER_IDS.some(
+      (id) => getAiLevel(players[id]) !== getAiLevel(snapshot.setup.players[id])
+    );
+    const nextPlayers = changed ? clonePlayers(players) : snapshot.setup.players;
+    const hasMoves = snapshot.game.moveHistory.length > 0;
+    this.snapshot = {
+      ...snapshot,
+      setup: { ...snapshot.setup, players: nextPlayers },
+      openingPlayers: hasMoves ? snapshot.openingPlayers : nextPlayers,
+      playersChangedAfterOpening: snapshot.playersChangedAfterOpening || (hasMoves && changed),
+      editingPlayers: false,
+      lastError: null
+    };
+    this.emit();
     this.scheduleAiTurnIfNeeded();
+  }
+
+  cancelPlayerEdit(): void {
+    if (this.snapshot.phase === "playing" && this.snapshot.editingPlayers) {
+      this.applyPlayerEdit(this.snapshot.setup.players);
+    }
   }
 
   restart(): void {
@@ -165,10 +207,9 @@ class ConnectFourController implements GameController {
 
   resetToSetup(): void {
     this.cancelAiTurn();
-    this.turnToken += 1;
     this.snapshot = {
       phase: "setup",
-      setup: this.snapshot.setup,
+      setup: createDefaultSetup(),
       game: null,
       resolvedStarter: null,
       aiThinking: false,
@@ -191,14 +232,17 @@ class ConnectFourController implements GameController {
         aiThinking: false,
         lastError: null
       };
-      this.emit();
     } catch (error) {
       this.snapshot = {
         ...this.snapshot,
+        aiThinking: false,
         lastError: error instanceof Error ? error.message : "Move failed."
       };
       this.emit();
+      return;
     }
+    this.emit();
+    this.scheduleAiTurnIfNeeded();
   }
 
   private scheduleAiTurnIfNeeded(): void {
@@ -206,18 +250,19 @@ class ConnectFourController implements GameController {
       return;
     }
 
-    if (this.snapshot.aiThinking || this.snapshot.game.status.type !== "in_progress") {
+    if (this.snapshot.editingPlayers || this.snapshot.aiThinking || this.snapshot.game.status.type !== "in_progress") {
       return;
     }
 
     const currentPlayer = this.snapshot.game.status.currentPlayer;
     const config = this.snapshot.setup.players[currentPlayer];
 
-    if (config.kind !== "ai" || getLegalMoves(this.snapshot.game).length === 0) {
+    const aiLevel = getAiLevel(config);
+    if (aiLevel === null) {
       return;
     }
 
-    const token = this.turnToken;
+    const token = ++this.turnToken;
     const abortController = new AbortController();
     this.aiAbortController = abortController;
     this.snapshot = {
@@ -227,18 +272,15 @@ class ConnectFourController implements GameController {
     };
     this.emit();
 
-    this.scheduler(() => this.runScheduledAiTurn(token), this.aiDelayMs);
+    this.scheduler(() => this.runScheduledAiTurn(token, aiLevel), this.aiDelayMs);
   }
 
-  private runScheduledAiTurn(token: number): void {
+  private runScheduledAiTurn(token: number, aiLevel: AiLevel): void {
     const snapshot = this.getCurrentAiSnapshot(token);
 
     if (!snapshot) {
       return;
     }
-
-    const aiPlayer = snapshot.game.status.currentPlayer;
-    const aiLevel = snapshot.setup.players[aiPlayer].aiLevel ?? "very_hard";
 
     try {
       const signal = this.aiAbortController?.signal;
@@ -269,8 +311,7 @@ class ConnectFourController implements GameController {
     }
 
     this.aiAbortController = null;
-    this.applyColumnForAi(column);
-    this.scheduleAiTurnIfNeeded();
+    this.applyColumn(column);
   }
 
   private failAiTurn(token: number, error: unknown): void {
@@ -289,43 +330,19 @@ class ConnectFourController implements GameController {
     this.emit();
   }
 
-  private getCurrentAiSnapshot(token: number): CurrentAiSnapshot | null {
+  private getCurrentAiSnapshot(token: number): PlayingSnapshot | null {
     const snapshot = this.snapshot;
 
     if (
       snapshot.phase !== "playing" ||
       token !== this.turnToken ||
+      !snapshot.aiThinking ||
       snapshot.game.status.type !== "in_progress"
     ) {
       return null;
     }
 
-    return snapshot as CurrentAiSnapshot;
-  }
-
-  private applyColumnForAi(column: number): void {
-    if (this.snapshot.phase !== "playing") {
-      return;
-    }
-
-    try {
-      const game = applyMove(this.snapshot.game, column);
-      this.snapshot = {
-        ...this.snapshot,
-        game,
-        legalMoves: getLegalMoves(game),
-        aiThinking: false,
-        lastError: null
-      };
-      this.emit();
-    } catch (error) {
-      this.snapshot = {
-        ...this.snapshot,
-        aiThinking: false,
-        lastError: error instanceof Error ? error.message : "AI move failed."
-      };
-      this.emit();
-    }
+    return snapshot;
   }
 
   private emit(): void {
@@ -333,19 +350,14 @@ class ConnectFourController implements GameController {
   }
 
   private cancelAiTurn(): void {
+    this.turnToken += 1;
     this.aiAbortController?.abort();
     this.aiAbortController = null;
   }
 }
 
-function cloneSetup(setup: GameSetup): GameSetup {
-  return {
-    startMode: setup.startMode,
-    players: {
-      red: { ...setup.players.red },
-      yellow: { ...setup.players.yellow }
-    }
-  };
+function clonePlayers(players: GameSetup["players"]): GameSetup["players"] {
+  return { red: { ...players.red }, yellow: { ...players.yellow } };
 }
 
 function isPromiseLike(result: AiMoveResult): result is PromiseLike<number> {

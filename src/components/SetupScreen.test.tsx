@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { createDefaultSetup } from "../controller/GameController";
 import i18n from "../i18n/i18n";
 import { SetupScreen } from "./SetupScreen";
 
@@ -10,24 +11,42 @@ describe("SetupScreen", () => {
     await i18n.changeLanguage("en");
   });
 
-  it("renders the vs-AI flow without a playground option", () => {
-    render(<SetupScreen onStart={vi.fn()} />);
-
-    expect(screen.queryByRole("button", { name: "Playground" })).not.toBeInTheDocument();
-    expect(screen.queryByText(/Play both sides/)).not.toBeInTheDocument();
-    expect(screen.getByText("Your color")).toBeInTheDocument();
-    expect(screen.getByText("Difficulty")).toBeInTheDocument();
+  it("opens with the original challenge ready to start", () => {
+    const onStart = vi.fn();
+    render(<SetupScreen onStart={onStart} />);
+    expect(within(screen.getByRole("group", { name: "Red" })).getByRole("radio", { name: "Human" })).toBeChecked();
+    expect(within(screen.getByRole("group", { name: "Yellow" })).getByRole("radio", { name: "AI" })).toBeChecked();
     expect(screen.getByLabelText("Starts")).toHaveValue("yellow");
     expect(screen.getByText(veryHardAiStartsNote)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Red" })).toHaveAttribute(
-      "aria-pressed",
-      "true"
-    );
-    expect(screen.getByRole("button", { name: "Yellow" })).toHaveAttribute(
-      "aria-pressed",
-      "false"
-    );
-    expect(screen.getByRole("button", { name: "Start game" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Start game" }));
+    expect(onStart).toHaveBeenCalledWith(createDefaultSetup());
+  });
+
+  it.each([
+    ["Human", "Human", "yellow"], ["AI", "Human", "red"],
+    ["Human", "AI", "random"], ["AI", "AI", "random"]
+  ])("starts Red %s and Yellow %s with starter %s", (red, yellow, starter) => {
+    const onStart = vi.fn();
+    render(<SetupScreen onStart={onStart} />);
+    fireEvent.change(screen.getByLabelText("Starts"), { target: { value: starter } });
+    for (const [color, kind, level] of [["Red", red, "hard"], ["Yellow", yellow, "easy"]]) {
+      const seat = within(screen.getByRole("group", { name: color }));
+      fireEvent.click(seat.getByRole("radio", { name: kind }));
+      if (kind === "AI") {
+        fireEvent.change(seat.getByLabelText("Difficulty"), { target: { value: level } });
+      } else {
+        expect(seat.queryByRole("combobox")).toBeNull();
+      }
+    }
+    expect(screen.queryByText(veryHardAiStartsNote)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Start game" }));
+    expect(onStart.mock.calls[0][0]).toMatchObject({
+      startMode: starter,
+      players: {
+        red: { id: "red", kind: red.toLowerCase(), ...(red === "AI" && { aiLevel: "hard" }) },
+        yellow: { id: "yellow", kind: yellow.toLowerCase(), ...(yellow === "AI" && { aiLevel: "easy" }) }
+      }
+    });
   });
 
   it("shows the very-hard warning only when the AI starts", () => {

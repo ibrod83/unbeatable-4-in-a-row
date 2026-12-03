@@ -290,4 +290,158 @@ describe("GameController", () => {
     expect(snapshot.phase === "playing" ? snapshot.resolvedStarter : null).toBe("yellow");
     expect(snapshot.phase === "playing" ? snapshot.game.moveHistory : []).toEqual([]);
   });
+
+  it("hands the current or waiting color to AI without changing the position", () => {
+    const queue: (() => void)[] = [];
+    const chooseMove = vi.fn<AiMoveChooser>(() => 3);
+    const controller = createGameController({ scheduler: (run) => queue.push(run), chooseMove });
+    controller.startGame(localSetup());
+    [0, 1, 2].forEach((column) => controller.dropPiece(column));
+    const before = controller.getSnapshot();
+    controller.beginPlayerEdit();
+    controller.dropPiece(6);
+    controller.applyPlayerEdit(aiSetup().players);
+    expect(controller.getSnapshot()).toMatchObject({ game: before.game, aiThinking: true });
+    expect(queue).toHaveLength(1);
+    queue.shift()!();
+    expect(chooseMove).toHaveBeenCalledWith(before.game, "medium", expect.any(Function), expect.any(AbortSignal));
+    expect(controller.getSnapshot()).toMatchObject({
+      game: { status: { currentPlayer: "red" }, moveHistory: [...before.game!.moveHistory, { row: 5, column: 3, player: "yellow" }] }
+    });
+    controller.beginPlayerEdit();
+    controller.applyPlayerEdit(localSetup().players);
+    controller.dropPiece(4);
+    controller.dropPiece(5);
+    expect(controller.getSnapshot().game?.moveHistory).toHaveLength(6);
+    expect(queue).toHaveLength(0);
+  });
+
+  it.each(["resolve", "reject"] as const)("ignores a late AI %s across pause, cancel and re-edit", async (outcome) => {
+    const queue: (() => void)[] = [];
+    const stale = createDeferred<number>();
+    const fresh = createDeferred<number>();
+    const chooseMove = vi.fn<AiMoveChooser>()
+      .mockReturnValueOnce(stale.promise)
+      .mockReturnValueOnce(fresh.promise);
+    const controller = createGameController({ scheduler: (run) => queue.push(run), chooseMove });
+    controller.startGame(aiSetup("yellow"));
+    queue.shift()!();
+    controller.beginPlayerEdit();
+    expect(chooseMove.mock.calls[0][3].aborted).toBe(true);
+    controller.cancelPlayerEdit();
+    controller.beginPlayerEdit();
+    controller.applyPlayerEdit(createDefaultSetup().players);
+    queue.shift()!(); // Timer from the canceled edit.
+    queue.shift()!();
+    expect(chooseMove.mock.calls.map(([, level]) => level)).toEqual(["medium", "very_hard"]);
+    if (outcome === "resolve") stale.resolve(1);
+    else stale.reject(new Error("stale"));
+    await flushAsyncAi();
+    expect(controller.getSnapshot()).toMatchObject({ aiThinking: true, lastError: null, game: { moveHistory: [] } });
+    fresh.resolve(4);
+    await flushAsyncAi();
+    expect(controller.getSnapshot().game?.moveHistory.map((move) => move.column)).toEqual([4]);
+    expect(queue).toHaveLength(0);
+  });
+
+  it.each([
+    { result: "won", moves: [0, 1, 0, 1, 0, 1, 0] },
+    {
+      result: "draw",
+      moves: [
+        1, 4, 6, 4, 6, 6, 4, 5, 6, 6, 1, 1, 1, 4, 0, 6, 5, 0, 4, 0, 4,
+        0, 1, 1, 3, 2, 5, 3, 2, 2, 2, 2, 3, 5, 2, 5, 5, 3, 3, 3, 0, 0
+      ]
+    }
+  ])("finishes a two-AI game ($result) and stops scheduling", ({ result, moves }) => {
+    const queue: (() => void)[] = [];
+    const chooseMove = vi.fn<AiMoveChooser>((game) => moves[game.moveHistory.length]);
+    const controller = createGameController({ scheduler: (run) => queue.push(run), chooseMove });
+    const players: GameSetup["players"] = {
+      red: { id: "red", kind: "ai", aiLevel: "easy" }, yellow: { id: "yellow", kind: "ai", aiLevel: "hard" }
+    };
+    controller.startGame({ startMode: "yellow", players });
+    moves.forEach((_, index) => {
+      expect(queue).toHaveLength(1);
+      controller.dropPiece(6);
+      queue.shift()!();
+      expect(chooseMove.mock.calls[index][1]).toBe(index % 2 === 0 ? "hard" : "easy");
+    });
+    expect(controller.getSnapshot().game?.moveHistory.map((move) => move.column)).toEqual(moves);
+    expect(controller.getSnapshot().game?.status.type).toBe(result);
+    const finished = controller.getSnapshot();
+    controller.beginPlayerEdit();
+    controller.applyPlayerEdit(localSetup().players);
+    controller.cancelPlayerEdit();
+    expect(controller.getSnapshot()).toBe(finished);
+    expect(queue).toHaveLength(0);
+  });
+
+  it("edits the waiting seat and swaps both seats atomically on an existing board", () => {
+    const queue: (() => void)[] = [];
+    const controller = createGameController({ scheduler: (run) => queue.push(run), chooseMove: () => 3 });
+    controller.startGame(localSetup());
+    controller.beginPlayerEdit();
+    controller.applyPlayerEdit(aiSetup().players);
+    expect(queue).toHaveLength(0);
+    controller.dropPiece(1);
+    expect(queue).toHaveLength(1);
+    const before = controller.getSnapshot();
+    controller.beginPlayerEdit();
+    controller.applyPlayerEdit({
+      red: { id: "red", kind: "ai", aiLevel: "easy" }, yellow: { id: "yellow", kind: "human" }
+    });
+    queue.shift()!();
+    expect(controller.getSnapshot().game).toBe(before.game);
+    expect(controller.getSnapshot()).toMatchObject({ aiThinking: false, openingPlayers: aiSetup().players, playersChangedAfterOpening: true });
+    controller.dropPiece(2);
+    queue.shift()!();
+    expect(controller.getSnapshot().game?.moveHistory.map((move) => move.column)).toEqual([1, 2, 3]);
+  });
+
+  it("restarts with applied players, resolves random again, and clears the old AI timer on exit", () => {
+    const queue: (() => void)[] = [];
+    const chooseMove = vi.fn<AiMoveChooser>(() => 3);
+    const random = vi.fn().mockReturnValueOnce(0.1).mockReturnValueOnce(0.9);
+    const controller = createGameController({ random, scheduler: (run) => queue.push(run), chooseMove });
+    controller.startGame(localSetup("random"));
+    controller.dropPiece(0);
+    controller.beginPlayerEdit();
+    controller.applyPlayerEdit(aiSetup().players);
+    controller.restart();
+    expect(controller.getSnapshot()).toMatchObject({
+      setup: aiSetup("random"), resolvedStarter: "yellow", editingPlayers: false,
+      playersChangedAfterOpening: false, game: { moveHistory: [] }
+    });
+    expect(random).toHaveBeenCalledTimes(2);
+    queue.shift()!();
+    expect(chooseMove).not.toHaveBeenCalled();
+    controller.resetToSetup();
+    queue.shift()!();
+    expect(chooseMove).not.toHaveBeenCalled();
+    expect(controller.getSnapshot()).toMatchObject({ phase: "setup", setup: createDefaultSetup() });
+  });
+
+  it("treats cancel and equivalent AI levels as unchanged and can recover a failed AI turn", async () => {
+    const controller = createGameController({
+      scheduler: (run) => run(), chooseMove: () => Promise.reject(new Error("solver unavailable"))
+    });
+    const setup = aiSetup();
+    delete setup.players.yellow.aiLevel;
+    controller.startGame(setup);
+    controller.dropPiece(0);
+    await flushAsyncAi();
+    expect(controller.getSnapshot()).toMatchObject({ lastError: "solver unavailable" });
+    controller.beginPlayerEdit();
+    controller.cancelPlayerEdit();
+    controller.beginPlayerEdit();
+    controller.applyPlayerEdit(createDefaultSetup().players);
+    await flushAsyncAi();
+    expect(controller.getSnapshot()).toMatchObject({ playersChangedAfterOpening: false, lastError: "solver unavailable" });
+    controller.beginPlayerEdit();
+    controller.applyPlayerEdit(localSetup().players);
+    controller.dropPiece(2);
+    expect(controller.getSnapshot()).toMatchObject({ lastError: null, playersChangedAfterOpening: true });
+    expect(controller.getSnapshot().game?.moveHistory.map((move) => move.column)).toEqual([0, 2]);
+  });
 });

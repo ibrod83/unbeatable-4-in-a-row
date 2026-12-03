@@ -8,6 +8,7 @@ Frontend-only 4 in a Row game built with React, TypeScript, Vite, and Tailwind C
 
 - Play 4 in a Row in the browser with no signup, backend, ads, or persisted match history.
 - Challenge AI opponents across four difficulty levels, including a stronger solver-backed mode.
+- Play both colors on one device, play against another person, or watch two AIs with independent difficulty levels. Choose **Change players** during a game to pause and hand either color to a human or AI.
 - Bundled English, Hebrew, and Thai translations with RTL-safe board indexing.
 
 ## Architecture

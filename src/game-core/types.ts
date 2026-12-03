@@ -2,6 +2,7 @@ export const ROWS = 6;
 export const COLUMNS = 7;
 
 export type PlayerId = "red" | "yellow";
+export const PLAYER_IDS = ["red", "yellow"] as const satisfies readonly PlayerId[];
 export type PlayerKind = "human" | "ai";
 export type AiLevel = "easy" | "medium" | "hard" | "very_hard";
 export type StartMode = PlayerId | "random";
@@ -36,6 +37,10 @@ export type PlayerConfig = {
   kind: PlayerKind;
   aiLevel?: AiLevel;
 };
+
+export function getAiLevel(player: PlayerConfig): AiLevel | null {
+  return player.kind === "ai" ? player.aiLevel ?? "very_hard" : null;
+}
 
 export type GameSetup = {
   players: Record<PlayerId, PlayerConfig>;
