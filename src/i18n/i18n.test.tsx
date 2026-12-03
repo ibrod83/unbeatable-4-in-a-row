@@ -37,7 +37,7 @@ describe("i18n and RTL behavior", () => {
     ).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Start game" }));
     expect(screen.getByTestId("game-board")).toBeInTheDocument();
-    expect(screen.getByText(/Started: AI/)).toBeInTheDocument();
+    expect(screen.getByText("Started: You")).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("Language"), { target: { value: "he" } });
 
@@ -50,8 +50,8 @@ describe("i18n and RTL behavior", () => {
       "href",
       "/accessibility"
     );
-    expect(screen.getByText(/התחיל: מחשב/)).toBeInTheDocument();
-    expect(screen.queryByText(/Started: AI/)).not.toBeInTheDocument();
+    expect(screen.getByText("התחיל: אתה")).toBeInTheDocument();
+    expect(screen.queryByText("Started: You")).not.toBeInTheDocument();
   });
 
   it("keeps board direction and column mapping stable in RTL", async () => {

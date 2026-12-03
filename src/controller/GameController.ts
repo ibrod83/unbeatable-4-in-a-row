@@ -65,7 +65,7 @@ export type ControllerOptions = {
 
 export function createDefaultSetup(): GameSetup {
   return {
-    startMode: "yellow",
+    startMode: "red",
     players: {
       red: {
         id: "red",

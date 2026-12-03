@@ -47,8 +47,8 @@ async function flushAsyncAi(): Promise<void> {
 }
 
 describe("GameController", () => {
-  it("defaults to very hard AI starting first", () => {
-    expect(createDefaultSetup().startMode).toBe("yellow");
+  it("defaults to red starting against the very hard yellow AI", () => {
+    expect(createDefaultSetup().startMode).toBe("red");
     expect(createDefaultSetup().players.yellow.aiLevel).toBe("very_hard");
   });
 

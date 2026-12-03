@@ -36,7 +36,7 @@ This document is the short future-session reference for the main architectural d
 ## Starter Selection
 
 - Supported start modes are `red`, `yellow`, and `random`.
-- The default setup starts Yellow on `very_hard` against a red human. Choosing different controllers preserves the selected starting color.
+- The default setup starts the red human against the yellow AI on `very_hard`. Choosing different controllers preserves the selected starting color.
 - Random starter resolution happens once in the logic/controller layer.
 - The UI displays the resolved starter but does not calculate it.
 - Dice behavior is intentionally out of scope.
