@@ -75,7 +75,7 @@ The controller is responsible for:
 - Scheduling AI turns.
 - Publishing `legalMoves` for UI rendering.
 - Pausing for player edits, resuming with the applied assignments, and invalidating stale AI results after a pause, restart or reset.
-- Keeping the opening player assignments and tracking changes that affect victory sharing.
+- Keeping the resolved starting color and tracking changes that affect victory sharing.
 
 The controller may use `game-core` and `ai`, but it must not import React components.
 

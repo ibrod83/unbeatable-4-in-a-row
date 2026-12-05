@@ -1,0 +1,82 @@
+{
+    "sequence": 13,
+    "observedAt": "2026-12-03T19:05:43.267Z",
+    "type": "position",
+    "state": {
+        "source": "rendered-dom",
+        "roomId": "565wtoiz6",
+        "rows": 6,
+        "columns": 7,
+        "board": [
+            [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+            ],
+            [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+            ],
+            [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+            ],
+            [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+            ],
+            [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+            ],
+            [
+                0,
+                0,
+                0,
+                1,
+                0,
+                2,
+                0
+            ]
+        ],
+        "moveCount": 2,
+        "identityStatus": "matched-profile",
+        "selfToken": 1,
+        "opponentToken": 2,
+        "self": {
+            "name": "Yoyo",
+            "token": 1,
+            "style": "circle-light"
+        },
+        "opponent": {
+            "name": "Paper Man",
+            "token": 2,
+            "style": "circle-dark"
+        },
+        "lastMove": null
+    }
+}

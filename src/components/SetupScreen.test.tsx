@@ -11,13 +11,15 @@ describe("SetupScreen", () => {
     await i18n.changeLanguage("en");
   });
 
-  it("opens with the red human selected to start", () => {
+  it("opens with the Very Hard red AI selected to start against a yellow human", () => {
     const onStart = vi.fn();
     render(<SetupScreen onStart={onStart} />);
-    expect(within(screen.getByRole("group", { name: "Red" })).getByRole("radio", { name: "Human" })).toBeChecked();
-    expect(within(screen.getByRole("group", { name: "Yellow" })).getByRole("radio", { name: "AI" })).toBeChecked();
+    const red = within(screen.getByRole("group", { name: "Red" }));
+    expect(red.getByRole("radio", { name: "AI" })).toBeChecked();
+    expect(red.getByLabelText("Difficulty")).toHaveValue("very_hard");
+    expect(within(screen.getByRole("group", { name: "Yellow" })).getByRole("radio", { name: "Human" })).toBeChecked();
     expect(screen.getByLabelText("Starts")).toHaveValue("red");
-    expect(screen.queryByText(veryHardAiStartsNote)).not.toBeInTheDocument();
+    expect(screen.getByText(veryHardAiStartsNote)).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Start game" }));
     expect(onStart).toHaveBeenCalledWith(createDefaultSetup());
   });
@@ -52,9 +54,10 @@ describe("SetupScreen", () => {
   it("shows the very-hard warning only when the AI starts", () => {
     render(<SetupScreen onStart={vi.fn()} />);
 
+    fireEvent.change(screen.getByLabelText("Starts"), { target: { value: "yellow" } });
     expect(screen.queryByText(veryHardAiStartsNote)).not.toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText("Starts"), { target: { value: "yellow" } });
+    fireEvent.change(screen.getByLabelText("Starts"), { target: { value: "red" } });
     expect(screen.getByText(veryHardAiStartsNote)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Difficulty"), {
       target: { value: "medium" }

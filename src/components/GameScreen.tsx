@@ -20,6 +20,8 @@ export function GameScreen({ snapshot, controller, onBackToSetup }: GameScreenPr
   const { game } = snapshot;
   const statusText = getStatusText(snapshot, t);
   const { players } = snapshot.setup;
+  const starter = snapshot.resolvedStarter;
+  const starterLabel = players[starter].kind === "ai" ? "players.ai" : playerLabelKey(players, starter);
   const sameKind = players.red.kind === players.yellow.kind;
   const humanTurn = game.status.type === "in_progress" &&
     players[game.status.currentPlayer].kind === "human";
@@ -53,7 +55,8 @@ export function GameScreen({ snapshot, controller, onBackToSetup }: GameScreenPr
         <div className="mb-4">
           <p className="text-sm font-semibold text-zinc-500">
             {t("game.starter", {
-              player: t(playerLabelKey(snapshot.openingPlayers, snapshot.resolvedStarter))
+              player: t(starterLabel),
+              color: t(`players.${starter}`)
             })}
           </p>
           {isGameOver ? (

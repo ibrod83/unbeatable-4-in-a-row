@@ -40,7 +40,6 @@ function playingSnapshot(aiThinking: boolean): Extract<GameSnapshot, { phase: "p
   return {
     phase: "playing",
     setup: { startMode: "red", players },
-    openingPlayers: players,
     editingPlayers: false,
     playersChangedAfterOpening: false,
     game,
@@ -72,8 +71,7 @@ function localPlayingSnapshot(): Extract<GameSnapshot, { phase: "playing" }> {
   };
   return {
     ...playingSnapshot(false),
-    setup: { startMode: "red", players },
-    openingPlayers: players
+    setup: { startMode: "red", players }
   };
 }
 
@@ -100,7 +98,7 @@ describe("GameScreen", () => {
   it("shows nature-based identity in human versus AI games", () => {
     renderGameScreen(playingSnapshot(false));
 
-    expect(screen.getByText("Started: You")).toBeInTheDocument();
+    expect(screen.getByText("Started: You (Red)")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "4 in a Row" })).toHaveClass("sr-only");
     expect(screen.getByText("Your turn")).toHaveClass("sr-only");
     expect(screen.getByText("Your turn")).toHaveAttribute(
@@ -124,7 +122,7 @@ describe("GameScreen", () => {
   it("shows numbered player identity in local human games", () => {
     renderGameScreen(localPlayingSnapshot());
 
-    expect(screen.getByText("Started: Player 1")).toBeInTheDocument();
+    expect(screen.getByText("Started: Player 1 (Red)")).toBeInTheDocument();
     expect(screen.getByText("Player 1's turn")).not.toHaveClass("sr-only");
     expect(screen.getByText("Player 1")).toBeInTheDocument();
     expect(screen.getByText("Player 2")).toBeInTheDocument();
@@ -185,9 +183,8 @@ describe("GameScreen", () => {
     expect(share.searchParams.get("text")).toContain("I beat the Medium AI");
   });
 
-  it("keeps the opening identity and uses the ordinary invite after a handoff", () => {
-    renderGameScreen({ ...wonSnapshot(), openingPlayers: localPlayingSnapshot().setup.players, playersChangedAfterOpening: true });
-    expect(screen.getByText("Started: Player 1")).toBeInTheDocument();
+  it("uses the ordinary invite after a handoff", () => {
+    renderGameScreen({ ...wonSnapshot(), playersChangedAfterOpening: true });
     const share = new URL(screen.getByRole("link", { name: "Share on X" }).getAttribute("href")!);
     expect(share.searchParams.get("text")).toBe("Come play 4 in a Row");
   });
@@ -195,7 +192,8 @@ describe("GameScreen", () => {
   it("identifies each AI, its difficulty and the active turn", () => {
     const snapshot = playingSnapshot(true);
     const players: GameSetup["players"] = { ...snapshot.setup.players, red: { id: "red", kind: "ai", aiLevel: "easy" } };
-    renderGameScreen({ ...snapshot, setup: { ...snapshot.setup, players }, openingPlayers: players });
+    renderGameScreen({ ...snapshot, setup: { startMode: "random", players }, resolvedStarter: "yellow" });
+    expect(screen.getByText("Started: AI (Yellow)")).toBeVisible();
     expect(screen.getByText("Yellow AI is thinking")).not.toHaveClass("sr-only");
     for (const [name, difficulty] of [["Red AI", "Easy"], ["Yellow AI", "Medium"]]) {
       expect(within(screen.getByText(name).parentElement!).getByText(difficulty)).toBeInTheDocument();

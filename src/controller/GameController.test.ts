@@ -1,4 +1,4 @@
-import type { GameSetup } from "../game-core";
+import type { AiLevel, GameSetup } from "../game-core";
 import {
   DEFAULT_AI_THINKING_DELAY_MS,
   type AiMoveChooser,
@@ -16,12 +16,12 @@ function localSetup(startMode: GameSetup["startMode"] = "red"): GameSetup {
   };
 }
 
-function aiSetup(startMode: GameSetup["startMode"] = "red"): GameSetup {
+function aiSetup(startMode: GameSetup["startMode"] = "red", aiLevel: AiLevel = "medium"): GameSetup {
   return {
     startMode,
     players: {
       red: { id: "red", kind: "human" },
-      yellow: { id: "yellow", kind: "ai", aiLevel: "medium" }
+      yellow: { id: "yellow", kind: "ai", aiLevel }
     }
   };
 }
@@ -47,9 +47,17 @@ async function flushAsyncAi(): Promise<void> {
 }
 
 describe("GameController", () => {
-  it("defaults to red starting against the very hard yellow AI", () => {
-    expect(createDefaultSetup().startMode).toBe("red");
-    expect(createDefaultSetup().players.yellow.aiLevel).toBe("very_hard");
+  it("opens a default game with one red AI move and hands the turn to yellow", () => {
+    const controller = createGameController({ scheduler: (run) => run(), chooseMove: () => 3 });
+    controller.startGame(createDefaultSetup());
+    expect(controller.getSnapshot()).toMatchObject({
+      resolvedStarter: "red",
+      aiThinking: false,
+      game: {
+        moveHistory: [{ player: "red", row: 5, column: 3 }],
+        status: { type: "in_progress", currentPlayer: "yellow" }
+      }
+    });
   });
 
   it("publishes state changes through subscriptions", () => {
@@ -330,7 +338,7 @@ describe("GameController", () => {
     expect(chooseMove.mock.calls[0][3].aborted).toBe(true);
     controller.cancelPlayerEdit();
     controller.beginPlayerEdit();
-    controller.applyPlayerEdit(createDefaultSetup().players);
+    controller.applyPlayerEdit(aiSetup("yellow", "very_hard").players);
     queue.shift()!(); // Timer from the canceled edit.
     queue.shift()!();
     expect(chooseMove.mock.calls.map(([, level]) => level)).toEqual(["medium", "very_hard"]);
@@ -393,7 +401,7 @@ describe("GameController", () => {
     });
     queue.shift()!();
     expect(controller.getSnapshot().game).toBe(before.game);
-    expect(controller.getSnapshot()).toMatchObject({ aiThinking: false, openingPlayers: aiSetup().players, playersChangedAfterOpening: true });
+    expect(controller.getSnapshot()).toMatchObject({ aiThinking: false, resolvedStarter: "red", playersChangedAfterOpening: true });
     controller.dropPiece(2);
     queue.shift()!();
     expect(controller.getSnapshot().game?.moveHistory.map((move) => move.column)).toEqual([1, 2, 3]);
@@ -435,7 +443,7 @@ describe("GameController", () => {
     controller.beginPlayerEdit();
     controller.cancelPlayerEdit();
     controller.beginPlayerEdit();
-    controller.applyPlayerEdit(createDefaultSetup().players);
+    controller.applyPlayerEdit(aiSetup("red", "very_hard").players);
     await flushAsyncAi();
     expect(controller.getSnapshot()).toMatchObject({ playersChangedAfterOpening: false, lastError: "solver unavailable" });
     controller.beginPlayerEdit();

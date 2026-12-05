@@ -64,7 +64,7 @@ function renderApp(initialEntries: string[] = ["/"], initialIndex?: number) {
 }
 
 function startHumanFirstGame() {
-  fireEvent.change(screen.getByLabelText("Starts"), { target: { value: "red" } });
+  fireEvent.change(screen.getByLabelText("Starts"), { target: { value: "yellow" } });
   fireEvent.click(screen.getByRole("button", { name: "Start game" }));
 }
 
@@ -169,8 +169,8 @@ describe("changing players during a match", () => {
     await i18n.changeLanguage("he");
     vi.useFakeTimers();
     renderApp();
-    const red = within(screen.getByRole("group", { name: i18n.t("players.red") }));
-    fireEvent.click(red.getByRole("radio", { name: i18n.t("players.ai") }));
+    const yellow = within(screen.getByRole("group", { name: i18n.t("players.yellow") }));
+    fireEvent.click(yellow.getByRole("radio", { name: i18n.t("players.ai") }));
     fireEvent.click(screen.getByRole("button", { name: i18n.t("setup.start") }));
     act(() => vi.advanceTimersByTime(1000));
     expect(postMessage).toHaveBeenCalledTimes(1);
@@ -186,11 +186,10 @@ describe("changing players during a match", () => {
     vi.useFakeTimers();
     renderApp();
     const t = i18n.t.bind(i18n);
-    const yellow = () => within(screen.getByRole("group", { name: t("players.yellow") }));
     const red = () => within(screen.getByRole("group", { name: t("players.red") }));
     const edit = () => fireEvent.click(screen.getByRole("button", { name: t("game.changePlayers") }));
     const apply = () => fireEvent.click(screen.getByRole("button", { name: t("game.applyResume") }));
-    fireEvent.click(yellow().getByRole("radio", { name: t("players.human") }));
+    fireEvent.click(red().getByRole("radio", { name: t("players.human") }));
     fireEvent.change(screen.getByLabelText(t("setup.starter")), { target: { value: "red" } });
     fireEvent.click(screen.getByRole("button", { name: t("setup.start") }));
     expect(screen.getByTestId("game-board")).toHaveAttribute("dir", "ltr");
@@ -216,11 +215,12 @@ describe("changing players during a match", () => {
     act(() => vi.advanceTimersByTime(1000));
     expect(checkerCount()).toBe(3);
     expect(screen.getByTestId("column-button-0")).toBeEnabled();
-    expect(screen.getByText(t("game.starter", { player: t("players.player1") }))).toBeVisible();
+    expect(screen.getByText(t("game.starter", { player: t("players.ai"), color: t("players.red") }))).toBeVisible();
     edit();
     fireEvent.click(red().getByRole("radio", { name: t("players.human") }));
     apply();
     expect(screen.getByText(t("game.turn", { player: t("players.player2") }))).toBeVisible();
+    expect(screen.getByText(t("game.starter", { player: t("players.player1"), color: t("players.red") }))).toBeVisible();
     expect(checkerCount()).toBe(3);
   });
 });

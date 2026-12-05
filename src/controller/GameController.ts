@@ -30,7 +30,6 @@ export type GameSnapshot =
       setup: GameSetup;
       game: GameState;
       resolvedStarter: PlayerId;
-      openingPlayers: GameSetup["players"];
       playersChangedAfterOpening: boolean;
       editingPlayers: boolean;
       legalMoves: number[];
@@ -69,12 +68,12 @@ export function createDefaultSetup(): GameSetup {
     players: {
       red: {
         id: "red",
-        kind: "human"
+        kind: "ai",
+        aiLevel: "very_hard"
       },
       yellow: {
         id: "yellow",
-        kind: "ai",
-        aiLevel: "very_hard"
+        kind: "human"
       }
     }
   };
@@ -132,7 +131,6 @@ class ConnectFourController implements GameController {
       setup: nextSetup,
       game,
       resolvedStarter,
-      openingPlayers: nextSetup.players,
       playersChangedAfterOpening: false,
       editingPlayers: false,
       legalMoves: getLegalMoves(game),
@@ -186,7 +184,6 @@ class ConnectFourController implements GameController {
     this.snapshot = {
       ...snapshot,
       setup: { ...snapshot.setup, players: nextPlayers },
-      openingPlayers: hasMoves ? snapshot.openingPlayers : nextPlayers,
       playersChangedAfterOpening: snapshot.playersChangedAfterOpening || (hasMoves && changed),
       editingPlayers: false,
       lastError: null

@@ -31,12 +31,12 @@ This document is the short future-session reference for the main architectural d
 - If the resolved starter is AI, the controller schedules the opening AI move automatically.
 - Mixed games use You and AI. Two humans appear as Player 1 (red) and Player 2 (yellow). Two AIs appear as Red AI and Yellow AI. Matching roles have a visible turn announcement.
 - Changing players pauses the controller, blocks board input and invalidates pending AI work. Applying or canceling resumes the same position. Restart uses the applied settings and resolves the starter again.
-- The opening label uses the player assignments at the first move. A role or effective difficulty change after that move makes the match ineligible for the personalized AI victory share.
+- The starter label shows the resolved opening color and whoever currently controls it. A role or effective difficulty change after the first move makes the match ineligible for the personalized AI victory share.
 
 ## Starter Selection
 
 - Supported start modes are `red`, `yellow`, and `random`.
-- The default setup starts the red human against the yellow AI on `very_hard`. Choosing different controllers preserves the selected starting color.
+- The red AI starts on `very_hard` by default, and the human plays yellow. Choosing different controllers preserves the selected starting color.
 - Random starter resolution happens once in the logic/controller layer.
 - The UI displays the resolved starter but does not calculate it.
 - Dice behavior is intentionally out of scope.
